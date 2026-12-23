@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Aplikasi Simulasi TKA SD 2026/2027</title>
+    <title>Aplikasi Simulasi TKA SD 2026/2027 - Cloud & GitHub Pages</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -37,8 +37,8 @@
         /* Custom ANBK-like Radio & Checkbox */
         .anbk-radio {
             appearance: none;
-            width: 20px;
-            height: 20px;
+            width: 22px;
+            height: 22px;
             border: 2px solid #64748b;
             border-radius: 50%;
             display: inline-grid;
@@ -60,10 +60,10 @@
         }
         .anbk-checkbox {
             appearance: none;
-            width: 20px;
-            height: 20px;
+            width: 22px;
+            height: 22px;
             border: 2px solid #64748b;
-            border-radius: 5px;
+            border-radius: 6px;
             display: inline-grid;
             place-content: center;
             cursor: pointer;
@@ -77,13 +77,13 @@
         .anbk-checkbox:checked::before {
             content: "\2713";
             color: #ffffff;
-            font-size: 13px;
+            font-size: 14px;
             font-weight: 800;
             line-height: 1;
         }
-        .exam-font-sm { font-size: 0.9rem; line-height: 1.55; }
-        .exam-font-md { font-size: 1.025rem; line-height: 1.65; }
-        .exam-font-lg { font-size: 1.2rem; line-height: 1.75; }
+        .exam-font-sm { font-size: 0.92rem; line-height: 1.55; }
+        .exam-font-md { font-size: 1.05rem; line-height: 1.65; }
+        .exam-font-lg { font-size: 1.22rem; line-height: 1.75; }
 
         /* Print Layout khusus Kartu Peserta Ujian TKA (A4 Grid 2x2) */
         @media print {
@@ -134,11 +134,64 @@
     <!-- Root Aplikasi -->
     <div id="app" class="flex-1 flex flex-col"></div>
 
+    <!-- Firebase JS SDK CDN (compat v10.12.2 untuk GitHub Pages tanpa build step) -->
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+
+    <script>
+        // =========================================================================
+        // 0. KONFIGURASI FIREBASE (TERTANAM / HARDCODED UNTUK GITHUB PAGES)
+        // =========================================================================
+        const firebaseConfig = {
+            apiKey: "AIzaSyDdj7HdIL2VGro8AtrT0eroW3UkbmvxvHI",
+            authDomain: "tka-sd-2026-7e6ca.firebaseapp.com",
+            databaseURL: "https://tka-sd-2026-7e6ca-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "tka-sd-2026-7e6ca",
+            storageBucket: "tka-sd-2026-7e6ca.firebasestorage.app",
+            messagingSenderId: "460107253425",
+            appId: "1:460107253425:web:5b5d6f6810a4408be80490",
+            measurementId: "G-0VD3M5NXRX"
+        };
+
+        // =========================================================================
+        // 1. KONFIGURASI & UTILITAS KEAMANAN
+        // =========================================================================
+        const STORAGE_KEY = 'TKA_SD_2026_2027_CLOUD_V2';
+        const COL_STATE = 'tka_state';
+        const DOC_CONFIG = 'config';
+        const DOC_BANK = 'bank_soal';
+        const COL_PESERTA = 'tka_peserta';
+        const COL_HASIL = 'tka_hasil';
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Ekspos helper Firebase ke window agar bisa dipakai oleh logika aplikasi
+        window.FB_SDK = {
+            initializeApp,
+            getAuth,
+            signInAnonymously,
+            signInWithCustomToken,
+            getFirestore,
+            doc,
+            setDoc,
+            onSnapshot
+        };
+
+        // Jalankan inisialisasi sinkronisasi begitu SDK siap
+        if (typeof window.initCloudSync === 'function') {
+            window.initCloudSync();
+        }
+    </script>
+
     <script>
         // =========================================================================
         // 1. KONFIGURASI & UTILITAS KEAMANAN
         // =========================================================================
-        const STORAGE_KEY = 'TKA_SD_2026_2027_CLEAN_V2';
+        const STORAGE_KEY = 'TKA_SD_2026_2027_CLOUD_V1';
+        const FB_CONFIG_KEY = 'TKA_SD_2026_2027_FB_CONFIG';
 
         function escapeHtml(str) {
             if (str === null || str === undefined) return '';
@@ -201,9 +254,7 @@
         }
 
         function handleBackdropClick(e) {
-            if (e.target.id === 'modal-backdrop') {
-                closeModal();
-            }
+            if (e.target.id === 'modal-backdrop') closeModal();
         }
 
         // =========================================================================
@@ -370,10 +421,18 @@
         };
 
         // =========================================================================
-        // 3. STATE APLIKASI & LOCALSTORAGE (AMAN DENGAN TRY/CATCH)
+        // 3. STATE APLIKASI & SINKRONISASI CLOUD (FIREBASE FIRESTORE + LOCALSTORAGE)
         // =========================================================================
         let BANK_SOAL = JSON.parse(JSON.stringify(DEFAULT_BANK));
         let timerRef = null;
+
+        let cloud = {
+            status: 'connecting', // 'local' | 'connecting' | 'online' | 'error'
+            errorMsg: '',
+            db: null,
+            unsubs: [],
+            isApplyingRemote: false
+        };
 
         let state = {
             view: 'login',        // 'login' | 'confirm' | 'exam' | 'result' | 'proktor'
@@ -392,13 +451,123 @@
             }
         };
 
+        function getActiveFirebaseConfig() {
+            // Prioritas 1: config dari environment (preview)
+            if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+                try { return JSON.parse(__firebase_config); } catch (e) {}
+            }
+            // Prioritas 2: config yang ditempel user di Panel Proktor (untuk GitHub Pages)
+            try {
+                const raw = localStorage.getItem(FB_CONFIG_KEY);
+                if (raw) return JSON.parse(raw);
+            } catch (e) {}
+            return null;
+        }
+
+        function getCloudDocRef() {
+            if (!cloud.db || !window.FB_SDK) return null;
+            return window.FB_SDK.doc(cloud.db, 'artifacts', cloud.appId, 'public', 'data', 'tka_state', 'shared_v1');
+        }
+
+        async function pushToCloud() {
+            if (cloud.status !== 'online' || !cloud.user || cloud.isApplyingRemote) return;
+            const ref = getCloudDocRef();
+            if (!ref) return;
+            try {
+                await window.FB_SDK.setDoc(ref, {
+                    updatedAt: new Date().toISOString(),
+                    settingsJson: JSON.stringify(state.settings),
+                    studentsJson: JSON.stringify(state.students),
+                    bankSoalJson: JSON.stringify(BANK_SOAL)
+                });
+            } catch (err) {
+                console.warn('Gagal mengirim update ke Firebase:', err);
+            }
+        }
+
+        window.initCloudSync = async function() {
+            const cfg = getActiveFirebaseConfig();
+            if (!cfg || !cfg.apiKey || !cfg.projectId || !window.FB_SDK) {
+                cloud.status = 'local';
+                render();
+                return;
+            }
+            try {
+                cloud.status = 'connecting';
+                render();
+
+                const { initializeApp, getAuth, signInAnonymously, signInWithCustomToken, getFirestore, onSnapshot } = window.FB_SDK;
+                const app = initializeApp(cfg);
+                cloud.auth = getAuth(app);
+                cloud.db = getFirestore(app);
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    const cred = await signInWithCustomToken(cloud.auth, __initial_auth_token);
+                    cloud.user = cred.user;
+                } else {
+                    const cred = await signInAnonymously(cloud.auth);
+                    cloud.user = cred.user;
+                }
+
+                if (!cloud.user) return;
+
+                if (typeof cloud.unsubDoc === 'function') cloud.unsubDoc();
+
+                const ref = getCloudDocRef();
+                cloud.unsubDoc = onSnapshot(ref, (snap) => {
+                    cloud.status = 'online';
+                    cloud.errorMsg = '';
+                    if (snap.exists()) {
+                        const data = snap.data();
+                        cloud.isApplyingRemote = true;
+                        try {
+                            if (data.settingsJson) state.settings = { ...DEFAULT_SETTINGS, ...JSON.parse(data.settingsJson) };
+                            if (data.studentsJson) {
+                                const parsedStudents = JSON.parse(data.studentsJson);
+                                if (Array.isArray(parsedStudents) && parsedStudents.length > 0) {
+                                    state.students = parsedStudents.map(s => createStudent(s));
+                                }
+                            }
+                            if (data.bankSoalJson) {
+                                const parsedBank = JSON.parse(data.bankSoalJson);
+                                if (parsedBank && typeof parsedBank === 'object') {
+                                    BANK_SOAL = parsedBank;
+                                }
+                            }
+                            saveLocalOnly();
+                        } catch (e) {
+                            console.warn('Error parsing cloud snapshot:', e);
+                        } finally {
+                            cloud.isApplyingRemote = false;
+                        }
+                        // Jangan mengganggu siswa yang sedang mengetik/memilih jika di layar exam, cukup update status badge bila perlu
+                        if (state.view !== 'exam') render();
+                    } else {
+                        // Dokumen belum ada di Firestore -> unggah state awal
+                        pushToCloud();
+                        render();
+                    }
+                }, (err) => {
+                    console.error('Firestore onSnapshot error:', err);
+                    cloud.status = 'error';
+                    cloud.errorMsg = err.message || 'Gagal sinkronisasi';
+                    render();
+                });
+            } catch (err) {
+                console.error('Inisialisasi Firebase gagal:', err);
+                cloud.status = 'error';
+                cloud.errorMsg = err.message || 'Konfigurasi Firebase tidak valid';
+                render();
+            }
+        };
+
         function loadState() {
             try {
                 const raw = localStorage.getItem(STORAGE_KEY);
                 if (!raw) {
                     state.students = JSON.parse(JSON.stringify(DEFAULT_STUDENTS));
                     BANK_SOAL = JSON.parse(JSON.stringify(DEFAULT_BANK));
-                    saveState();
+                    saveLocalOnly();
                     return;
                 }
                 const parsed = JSON.parse(raw);
@@ -415,15 +584,14 @@
                     };
                 }
             } catch (err) {
-                console.warn('Data localStorage korup, menggunakan default:', err);
                 state.settings = { ...DEFAULT_SETTINGS };
                 state.students = JSON.parse(JSON.stringify(DEFAULT_STUDENTS));
                 BANK_SOAL = JSON.parse(JSON.stringify(DEFAULT_BANK));
-                saveState();
+                saveLocalOnly();
             }
         }
 
-        function saveState() {
+        function saveLocalOnly() {
             try {
                 localStorage.setItem(STORAGE_KEY, JSON.stringify({
                     settings: state.settings,
@@ -431,9 +599,88 @@
                     bankSoal: BANK_SOAL
                 }));
             } catch (err) {
-                console.error('Gagal menyimpan localStorage:', err);
-                showToast('Gagal menyimpan data ke browser.', 'error');
+                console.warn('Gagal simpan localStorage:', err);
             }
+        }
+
+        function saveState() {
+            saveLocalOnly();
+            pushToCloud();
+        }
+
+        function getSyncBadgeHtml() {
+            if (cloud.status === 'online') {
+                return '<span class="inline-flex items-center gap-1.5 bg-emerald-500/20 text-emerald-100 border border-emerald-400/40 px-2.5 py-1 rounded-full text-[11px] font-bold"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>Online / Tersinkron</span>';
+            }
+            if (cloud.status === 'connecting') {
+                return '<span class="inline-flex items-center gap-1.5 bg-amber-500/20 text-amber-100 border border-amber-400/40 px-2.5 py-1 rounded-full text-[11px] font-bold"><span class="w-2 h-2 rounded-full bg-amber-300 animate-pulse"></span>Menghubungkan...</span>';
+            }
+            if (cloud.status === 'error') {
+                return '<span class="inline-flex items-center gap-1.5 bg-rose-500/20 text-rose-100 border border-rose-400/40 px-2.5 py-1 rounded-full text-[11px] font-bold"><span class="w-2 h-2 rounded-full bg-rose-400"></span>Error Cloud</span>';
+            }
+            return '<span class="inline-flex items-center gap-1.5 bg-white/10 text-sky-100 border border-white/20 px-2.5 py-1 rounded-full text-[11px] font-bold"><span class="w-2 h-2 rounded-full bg-slate-300"></span>Mode Lokal</span>';
+        }
+
+        // Modal Pengaturan Firebase untuk GitHub Pages
+        function openFirebaseModal() {
+            let currentJson = '';
+            try { currentJson = localStorage.getItem(FB_CONFIG_KEY) || ''; } catch (e) {}
+            if (!currentJson) {
+                currentJson = JSON.stringify({
+                    apiKey: "PASTE_API_KEY",
+                    authDomain: "nama-project.firebaseapp.com",
+                    projectId: "nama-project",
+                    storageBucket: "nama-project.appspot.com",
+                    messagingSenderId: "1234567890",
+                    appId: "1:1234567890:web:abcdef"
+                }, null, 2);
+            }
+            openModal(`
+                <div class="p-5 overflow-y-auto">
+                    <div class="flex items-center justify-between mb-2">
+                        <h3 class="font-bold text-slate-800 text-base">Pengaturan Firebase (GitHub Pages)</h3>
+                        <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700 font-bold text-xl leading-none">&times;</button>
+                    </div>
+                    <p class="text-xs text-slate-500 mb-3 leading-relaxed">
+                        Tempel <b>firebaseConfig</b> dalam format JSON dari Firebase Console agar data proktor & siswa di GitHub Pages tersinkronisasi real-time. Pastikan <b>Firestore Database</b> dan <b>Anonymous Sign-In</b> sudah diaktifkan.
+                    </p>
+                    <textarea id="fb-config-input" rows="8" class="w-full font-mono text-[11px] p-3 rounded-xl border border-slate-300 bg-slate-50 focus:ring-2 focus:ring-navy-600 outline-none">${escapeHtml(currentJson)}</textarea>
+                    <div class="flex flex-wrap items-center justify-between gap-2 mt-4">
+                        <button type="button" onclick="clearFirebaseConfig()" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold">Putuskan / Mode Lokal</button>
+                        <div class="flex gap-2">
+                            <button type="button" onclick="closeModal()" class="px-3.5 py-2 rounded-xl bg-slate-200 text-slate-800 text-xs font-bold">Tutup</button>
+                            <button type="button" onclick="saveFirebaseConfig()" class="px-4 py-2 rounded-xl bg-navy-600 hover:bg-navy-700 text-white text-xs font-bold">Simpan & Hubungkan</button>
+                        </div>
+                    </div>
+                </div>
+            `, 'max-w-lg');
+        }
+
+        function saveFirebaseConfig() {
+            const raw = (document.getElementById('fb-config-input')?.value || '').trim();
+            try {
+                const parsed = JSON.parse(raw);
+                if (!parsed.apiKey || !parsed.projectId) {
+                    return showToast('JSON wajib memiliki apiKey dan projectId.', 'error');
+                }
+                localStorage.setItem(FB_CONFIG_KEY, JSON.stringify(parsed, null, 2));
+                closeModal();
+                showToast('Konfigurasi Firebase disimpan. Menghubungkan...', 'info');
+                window.initCloudSync();
+            } catch (err) {
+                showToast('Format JSON tidak valid! Periksa tanda kutip & koma.', 'error');
+            }
+        }
+
+        function clearFirebaseConfig() {
+            localStorage.removeItem(FB_CONFIG_KEY);
+            if (typeof cloud.unsubDoc === 'function') cloud.unsubDoc();
+            cloud.status = 'local';
+            cloud.db = null;
+            cloud.user = null;
+            closeModal();
+            showToast('Kembali ke Mode Lokal.', 'info');
+            render();
         }
 
         // =========================================================================
@@ -570,10 +817,7 @@
         }
 
         function triggerPrintCards(list) {
-            if (!list || !list.length) {
-                showToast('Tidak ada data peserta untuk dicetak.', 'warning');
-                return;
-            }
+            if (!list || !list.length) return showToast('Tidak ada data peserta untuk dicetak.', 'warning');
             const area = document.getElementById('print-cards-area');
             area.innerHTML = '<div class="print-grid">' + list.map(s => buildExamCardHtml(s)).join('') + '</div>';
             area.classList.remove('hidden');
@@ -583,10 +827,7 @@
             }, 150);
         }
 
-        function printAllCards() {
-            triggerPrintCards(state.students);
-        }
-
+        function printAllCards() { triggerPrintCards(state.students); }
         function printSingleCard(nisn) {
             const s = state.students.find(x => x.nisn === nisn);
             if (!s) return showToast('Peserta tidak ditemukan.', 'error');
@@ -664,17 +905,16 @@
             const demo = state.students[0] || { nisn: '0134567801', password: '123' };
             return `
                 <header class="bg-navy-900 text-white shadow-md">
-                    <div class="max-w-6xl mx-auto px-4 py-3.5 flex items-center justify-between">
+                    <div class="max-w-6xl mx-auto px-4 py-3.5 flex flex-wrap items-center justify-between gap-2">
                         <div class="flex items-center gap-3">
-                            <div class="w-10 h-10 rounded-lg bg-white text-navy-900 flex items-center justify-center font-extrabold text-sm shadow">TKA</div>
+                            <div class="w-10 h-10 rounded-lg bg-white text-navy-900 flex items-center justify-center font-extrabold text-sm shadow shrink-0">TKA</div>
                             <div>
                                 <div class="text-[11px] uppercase tracking-wider text-sky-200 font-semibold">Pusmendik &bull; Simulasi Asesmen</div>
                                 <h1 class="text-base sm:text-lg font-bold leading-tight">Aplikasi Simulasi TKA SD 2026/2027</h1>
                             </div>
                         </div>
-                        <div class="hidden sm:flex items-center gap-2 text-xs bg-white/10 px-3 py-1.5 rounded-full">
-                            <span class="w-2 h-2 rounded-full ${state.settings.examActive ? 'bg-emerald-400' : 'bg-rose-400'}"></span>
-                            <span>Status: <b>${state.settings.examActive ? 'AKTIF' : 'TERKUNCI'}</b></span>
+                        <div class="flex items-center gap-2">
+                            ${getSyncBadgeHtml()}
                         </div>
                     </div>
                 </header>
@@ -694,17 +934,17 @@
                                 <form onsubmit="handleStudentLogin(event)" class="space-y-4">
                                     <div>
                                         <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Username / NISN</label>
-                                        <input type="text" id="login-nisn" required placeholder="Contoh: 0134567801" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-navy-600 outline-none">
+                                        <input type="text" id="login-nisn" required placeholder="Contoh: 0134567801" class="w-full px-3.5 py-3 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-navy-600 outline-none">
                                     </div>
                                     <div>
                                         <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Password</label>
-                                        <input type="password" id="login-pass" required placeholder="Masukkan password" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-navy-600 outline-none">
+                                        <input type="password" id="login-pass" required placeholder="Masukkan password" class="w-full px-3.5 py-3 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-navy-600 outline-none">
                                     </div>
                                     <div>
                                         <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Token Aktif</label>
-                                        <input type="text" id="login-token" required maxlength="6" placeholder="TOKEN" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono font-bold tracking-widest uppercase focus:ring-2 focus:ring-navy-600 outline-none">
+                                        <input type="text" id="login-token" required maxlength="6" placeholder="TOKEN" class="w-full px-3.5 py-3 rounded-xl border border-slate-300 text-sm font-mono font-bold tracking-widest uppercase focus:ring-2 focus:ring-navy-600 outline-none">
                                     </div>
-                                    <button type="submit" class="w-full bg-navy-600 hover:bg-navy-700 text-white font-bold py-3 rounded-xl shadow transition">LOGIN PESERTA</button>
+                                    <button type="submit" class="w-full bg-navy-600 hover:bg-navy-700 text-white font-bold py-3.5 rounded-xl shadow transition">LOGIN PESERTA</button>
                                 </form>
 
                                 <div class="mt-4 p-3 bg-sky-50 border border-sky-200 rounded-xl text-xs text-slate-600">
@@ -720,18 +960,18 @@
                                 </div>
                             ` : `
                                 <h2 class="text-xl font-bold text-slate-800">Panel Kontrol Proktor</h2>
-                                <p class="text-sm text-slate-500 mt-1 mb-5">Kelola token, data peserta, bank soal, dan cetak kartu peserta.</p>
+                                <p class="text-sm text-slate-500 mt-1 mb-5">Kelola token, data peserta, bank soal, sinkronisasi Firebase, dan cetak kartu.</p>
 
                                 <form onsubmit="handleProktorLogin(event)" class="space-y-4">
                                     <div>
                                         <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Username Proktor</label>
-                                        <input type="text" id="proktor-user" required placeholder="proktor" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-navy-900 outline-none">
+                                        <input type="text" id="proktor-user" required placeholder="proktor" class="w-full px-3.5 py-3 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-navy-900 outline-none">
                                     </div>
                                     <div>
                                         <label class="block text-xs font-bold uppercase text-slate-600 mb-1">Password Proktor</label>
-                                        <input type="password" id="proktor-pass" required placeholder="12345" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-navy-900 outline-none">
+                                        <input type="password" id="proktor-pass" required placeholder="12345" class="w-full px-3.5 py-3 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-navy-900 outline-none">
                                     </div>
-                                    <button type="submit" class="w-full bg-navy-900 hover:bg-navy-800 text-white font-bold py-3 rounded-xl shadow transition">MASUK PROKTOR</button>
+                                    <button type="submit" class="w-full bg-navy-900 hover:bg-navy-800 text-white font-bold py-3.5 rounded-xl shadow transition">MASUK PROKTOR</button>
                                 </form>
 
                                 <div class="mt-4 p-3 bg-slate-100 border border-slate-200 rounded-xl text-xs text-slate-600 flex items-center justify-between">
@@ -755,7 +995,7 @@
             const nextSub = getNextSubtest(s);
             return `
                 <header class="bg-navy-900 text-white px-4 py-3.5 shadow">
-                    <div class="max-w-4xl mx-auto flex items-center justify-between">
+                    <div class="max-w-4xl mx-auto flex items-center justify-between gap-2">
                         <div class="flex items-center gap-3">
                             <div class="w-9 h-9 rounded-lg bg-white text-navy-900 flex items-center justify-center font-extrabold text-sm">TKA</div>
                             <span class="font-bold text-sm sm:text-base">Konfirmasi Peserta & Tahapan Ujian</span>
@@ -766,9 +1006,12 @@
 
                 <main class="flex-1 flex items-center justify-center p-4">
                     <div class="max-w-3xl w-full bg-white rounded-2xl shadow-lg border border-slate-200 overflow-hidden">
-                        <div class="bg-navy-600 text-white px-6 py-4">
-                            <h2 class="text-lg font-bold">${escapeHtml(s.nama)} (${escapeHtml(s.nisn)})</h2>
-                            <p class="text-xs text-sky-100">Kelas ${escapeHtml(s.kelas)} &bull; ${escapeHtml(state.settings.schoolName)} &bull; Token: <b>${escapeHtml(state.settings.token)}</b></p>
+                        <div class="bg-navy-600 text-white px-6 py-4 flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <h2 class="text-lg font-bold">${escapeHtml(s.nama)} (${escapeHtml(s.nisn)})</h2>
+                                <p class="text-xs text-sky-100">Kelas ${escapeHtml(s.kelas)} &bull; ${escapeHtml(state.settings.schoolName)} &bull; Token: <b>${escapeHtml(state.settings.token)}</b></p>
+                            </div>
+                            ${getSyncBadgeHtml()}
                         </div>
                         <div class="p-6 space-y-4">
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -793,7 +1036,7 @@
                                             </div>
                                             <div class="mt-3 pt-2 border-t border-slate-200/70">
                                                 ${done ? `<div class="text-xs font-bold text-emerald-700">${info.isSurvey ? 'Survei Terkirim' : 'Nilai: ' + s.scores[k]}</div>`
-                                                : (isNext ? `<button onclick="startSubtest('${k}')" class="w-full bg-navy-600 hover:bg-navy-700 text-white font-bold py-2 rounded-lg text-xs">Mulai ${escapeHtml(info.title)}</button>`
+                                                : (isNext ? `<button onclick="startSubtest('${k}')" class="w-full bg-navy-600 hover:bg-navy-700 text-white font-bold py-2.5 rounded-lg text-xs">Mulai ${escapeHtml(info.title)}</button>`
                                                 : `<div class="text-xs text-slate-400">Selesaikan tahap sebelumnya</div>`)}
                                             </div>
                                         </div>
@@ -865,9 +1108,9 @@
                         </div>
                         <div class="flex items-center gap-1 text-xs">
                             <span class="text-slate-500 mr-1">Huruf:</span>
-                            <button onclick="setFontSize('sm')" class="w-7 h-7 rounded border font-bold ${state.exam.fontSize === 'sm' ? 'bg-navy-900 text-white' : 'bg-white'}">A-</button>
-                            <button onclick="setFontSize('md')" class="w-7 h-7 rounded border font-bold ${state.exam.fontSize === 'md' ? 'bg-navy-900 text-white' : 'bg-white'}">A</button>
-                            <button onclick="setFontSize('lg')" class="w-7 h-7 rounded border font-bold ${state.exam.fontSize === 'lg' ? 'bg-navy-900 text-white' : 'bg-white'}">A+</button>
+                            <button onclick="setFontSize('sm')" class="w-8 h-8 rounded border font-bold ${state.exam.fontSize === 'sm' ? 'bg-navy-900 text-white' : 'bg-white'}">A-</button>
+                            <button onclick="setFontSize('md')" class="w-8 h-8 rounded border font-bold ${state.exam.fontSize === 'md' ? 'bg-navy-900 text-white' : 'bg-white'}">A</button>
+                            <button onclick="setFontSize('lg')" class="w-8 h-8 rounded border font-bold ${state.exam.fontSize === 'lg' ? 'bg-navy-900 text-white' : 'bg-white'}">A+</button>
                         </div>
                     </div>
                 </div>
@@ -886,14 +1129,14 @@
 
                 <footer class="bg-white border-t border-slate-200 px-3 sm:px-6 py-3 sticky bottom-0 z-20">
                     <div class="max-w-5xl mx-auto flex items-center justify-between gap-2">
-                        <button onclick="goQuestion(${idx - 1})" ${idx === 0 ? 'disabled' : ''} class="px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm ${idx === 0 ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'bg-slate-200 hover:bg-slate-300 text-slate-800'}">&larr; Sebelumnya</button>
-                        <label class="cursor-pointer select-none px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm flex items-center gap-2 ${ragu ? 'bg-amber-400 text-slate-900' : 'bg-amber-50 border border-amber-300 text-amber-800'}">
+                        <button onclick="goQuestion(${idx - 1})" ${idx === 0 ? 'disabled' : ''} class="px-4 py-3 rounded-xl font-bold text-xs sm:text-sm ${idx === 0 ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'bg-slate-200 hover:bg-slate-300 text-slate-800'}">&larr; Sebelumnya</button>
+                        <label class="cursor-pointer select-none px-4 py-3 rounded-xl font-bold text-xs sm:text-sm flex items-center gap-2 ${ragu ? 'bg-amber-400 text-slate-900' : 'bg-amber-50 border border-amber-300 text-amber-800'}">
                             <input type="checkbox" onchange="toggleRagu()" ${ragu ? 'checked' : ''} class="w-4 h-4 accent-amber-600">
                             <span>Ragu-ragu</span>
                         </label>
                         ${idx < list.length - 1
-                            ? `<button onclick="goQuestion(${idx + 1})" class="bg-navy-600 hover:bg-navy-700 text-white px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm">Berikutnya &rarr;</button>`
-                            : `<button onclick="confirmFinishSubtest()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm">Selesai Subtes &#10003;</button>`
+                            ? `<button onclick="goQuestion(${idx + 1})" class="bg-navy-600 hover:bg-navy-700 text-white px-5 py-3 rounded-xl font-bold text-xs sm:text-sm">Berikutnya &rarr;</button>`
+                            : `<button onclick="confirmFinishSubtest()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-3 rounded-xl font-bold text-xs sm:text-sm">Selesai &#10003;</button>`
                         }
                     </div>
                 </footer>
@@ -939,7 +1182,7 @@
                 return (q.options || []).map((opt, i) => {
                     const checked = uAns === i;
                     return `
-                        <label onclick="choosePG(${i})" class="flex items-start gap-3 p-3.5 rounded-xl border-2 cursor-pointer transition ${checked ? 'border-navy-600 bg-sky-50' : 'border-slate-200 hover:bg-slate-50'}">
+                        <label onclick="choosePG(${i})" class="flex items-start gap-3 p-4 rounded-xl border-2 cursor-pointer transition ${checked ? 'border-navy-600 bg-sky-50' : 'border-slate-200 hover:bg-slate-50'}">
                             <input type="radio" name="opt_${q.id}" ${checked ? 'checked' : ''} class="anbk-radio mt-0.5 pointer-events-none">
                             ${q.type === 'PG' ? `<span class="font-bold text-navy-900 w-5">${letters[i]}.</span>` : ''}
                             <span class="flex-1 font-medium text-slate-800">${escapeHtml(opt)}</span>
@@ -952,7 +1195,7 @@
                 return (q.options || []).map((opt, i) => {
                     const checked = arr.includes(i);
                     return `
-                        <label onclick="choosePGK(event, ${i})" class="flex items-start gap-3 p-3.5 rounded-xl border-2 cursor-pointer transition ${checked ? 'border-navy-600 bg-sky-50' : 'border-slate-200 hover:bg-slate-50'}">
+                        <label onclick="choosePGK(event, ${i})" class="flex items-start gap-3 p-4 rounded-xl border-2 cursor-pointer transition ${checked ? 'border-navy-600 bg-sky-50' : 'border-slate-200 hover:bg-slate-50'}">
                             <input type="checkbox" ${checked ? 'checked' : ''} class="anbk-checkbox mt-0.5 pointer-events-none">
                             <span class="flex-1 text-slate-800">${escapeHtml(opt)}</span>
                         </label>
@@ -969,8 +1212,8 @@
                             <thead>
                                 <tr class="bg-navy-900 text-white">
                                     <th class="p-3">Pernyataan</th>
-                                    <th class="p-3 text-center w-28 border-l border-white/20">${escapeHtml(l0)}</th>
-                                    <th class="p-3 text-center w-28 border-l border-white/20">${escapeHtml(l1)}</th>
+                                    <th class="p-3 text-center w-24 sm:w-28 border-l border-white/20">${escapeHtml(l0)}</th>
+                                    <th class="p-3 text-center w-24 sm:w-28 border-l border-white/20">${escapeHtml(l1)}</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-slate-200">
@@ -997,15 +1240,20 @@
             const avg = (s.scores.bindo !== null && s.scores.mtk !== null) ? ((s.scores.bindo + s.scores.mtk) / 2).toFixed(1) : '-';
             return `
                 <header class="bg-navy-900 text-white px-4 py-3.5 shadow">
-                    <div class="max-w-4xl mx-auto flex items-center justify-between">
+                    <div class="max-w-4xl mx-auto flex items-center justify-between gap-2">
                         <div class="font-bold text-sm sm:text-base">Rapor Hasil Simulasi TKA SD 2026/2027</div>
                         <button onclick="logout()" class="bg-white/15 hover:bg-white/25 text-xs font-bold px-3.5 py-2 rounded-lg">Keluar</button>
                     </div>
                 </header>
                 <main class="flex-1 max-w-4xl w-full mx-auto p-4 sm:p-6 space-y-5">
                     <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
-                        <h2 class="text-xl font-bold text-navy-900">${escapeHtml(s.nama)}</h2>
-                        <p class="text-sm text-slate-500">NISN: ${escapeHtml(s.nisn)} &bull; Kelas ${escapeHtml(s.kelas)} &bull; ${escapeHtml(state.settings.schoolName)}</p>
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <h2 class="text-xl font-bold text-navy-900">${escapeHtml(s.nama)}</h2>
+                                <p class="text-sm text-slate-500">NISN: ${escapeHtml(s.nisn)} &bull; Kelas ${escapeHtml(s.kelas)} &bull; ${escapeHtml(state.settings.schoolName)}</p>
+                            </div>
+                            ${getSyncBadgeHtml()}
+                        </div>
                         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-5">
                             <div class="p-4 rounded-xl bg-sky-50 border border-sky-200">
                                 <div class="text-xs font-bold text-navy-700 uppercase">Bahasa Indonesia</div>
@@ -1034,7 +1282,7 @@
         }
 
         // =========================================================================
-        // 7. PANEL KONTROL PROKTOR (4 TAB LENGKAP)
+        // 7. PANEL KONTROL PROKTOR (4 TAB + PENGATURAN FIREBASE)
         // =========================================================================
         function viewProktor() {
             const tab = state.proktorTab;
@@ -1057,19 +1305,25 @@
                             <button onclick="switchProktorTab('banksoal')" class="px-3.5 py-2.5 rounded-xl text-left whitespace-nowrap ${tab === 'banksoal' ? 'bg-navy-600 text-white' : 'text-slate-300 hover:bg-white/10'}">Bank Soal / Upload</button>
                             <button onclick="switchProktorTab('kartu')" class="px-3.5 py-2.5 rounded-xl text-left whitespace-nowrap ${tab === 'kartu' ? 'bg-navy-600 text-white' : 'text-slate-300 hover:bg-white/10'}">Kartu Peserta</button>
                         </nav>
-                        <div class="hidden md:block p-4 border-t border-white/10">
+                        <div class="hidden md:block p-4 border-t border-white/10 space-y-2">
+                            <button onclick="openFirebaseModal()" class="w-full bg-white/10 hover:bg-white/20 text-white font-bold py-2.5 rounded-xl text-xs">Pengaturan Firebase</button>
                             <button onclick="logout()" class="w-full bg-rose-600 hover:bg-rose-700 text-white font-bold py-2.5 rounded-xl text-xs">Keluar Proktor</button>
                         </div>
                     </aside>
 
                     <div class="flex-1 flex flex-col min-w-0">
-                        <header class="bg-white border-b border-slate-200 px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+                        <header class="bg-white border-b border-slate-200 px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
                             <div>
-                                <h1 class="text-lg font-bold text-slate-800">${escapeHtml(state.settings.schoolName)}</h1>
+                                <h1 class="text-base sm:text-lg font-bold text-slate-800">${escapeHtml(state.settings.schoolName)}</h1>
                                 <p class="text-xs text-slate-500">Peserta: ${total} &bull; Selesai: ${selesai}</p>
                             </div>
-                            <div class="bg-sky-50 border border-sky-200 px-3 py-1.5 rounded-lg text-xs">
-                                Token Aktif: <b class="font-mono text-sm text-navy-900 ml-1">${escapeHtml(state.settings.token)}</b>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <button onclick="openFirebaseModal()" class="bg-navy-900 hover:bg-navy-800 text-white px-3 py-1.5 rounded-lg text-xs font-bold">
+                                    ${cloud.status === 'online' ? 'Cloud: Online' : 'Hubungkan Firebase'}
+                                </button>
+                                <div class="bg-sky-50 border border-sky-200 px-3 py-1.5 rounded-lg text-xs">
+                                    Token: <b class="font-mono text-sm text-navy-900 ml-1">${escapeHtml(state.settings.token)}</b>
+                                </div>
                             </div>
                         </header>
                         <main class="p-4 sm:p-6 flex-1 overflow-y-auto">
@@ -1086,7 +1340,12 @@
         function proktorTokenTab() {
             return `
                 <div class="max-w-3xl bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-5">
-                    <h2 class="text-base font-bold text-navy-900">Pengaturan Token & Status Ujian</h2>
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h2 class="text-base font-bold text-navy-900">Pengaturan Token & Status Ujian</h2>
+                        <span class="text-xs font-bold px-2.5 py-1 rounded-full ${cloud.status === 'online' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}">
+                            ${cloud.status === 'online' ? 'Sinkronisasi Real-time Aktif' : 'Mode Lokal (Belum Terhubung Firebase)'}
+                        </span>
+                    </div>
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div class="bg-sky-50 border border-sky-200 rounded-xl p-4">
                             <label class="block text-xs font-bold uppercase text-navy-900 mb-2">Token Aktif (6 Huruf)</label>
@@ -1108,7 +1367,7 @@
                     </div>
                     <div class="flex items-center justify-between flex-wrap gap-3 pt-3 border-t">
                         <button onclick="confirmResetAll()" class="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold px-4 py-2.5 rounded-xl">Reset Data ke Default</button>
-                        <button onclick="saveTokenSettings()" class="bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold px-6 py-2.5 rounded-xl">Simpan Pengaturan</button>
+                        <button onclick="saveTokenSettings()" class="bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold px-6 py-2.5 rounded-xl">Simpan & Sinkronkan</button>
                     </div>
                 </div>
             `;
@@ -1154,187 +1413,194 @@
                                             <td class="p-3 text-center font-bold text-navy-700">${s.scores.bindo !== null ? s.scores.bindo : '-'}</td>
                                             <td class="p-3 text-center font-bold text-navy-700">${s.scores.mtk !== null ? s.scores.mtk : '-'}</td>
                                             <td class="p-3 text-center">${(s.completed.karakter && s.completed.sulingjar) ? 'Selesai' : (s.completed.karakter || s.completed.sulingjar ? 'Sebagian' : '-')}</td>
-                                            <td class="p-3 text-center whitespace-nowrap">
-                                                <button onclick="previewSingleCard('${escapeHtml(s.nisn)}')" class="text-xs bg-sky-50 hover:bg-sky-100 text-navy-700 border border-sky-300 px-2.5 py-1 rounded-lg font-bold">Kartu</button>
-                                                <button onclick="removeStudent('${escapeHtml(s.nisn)}')" class="text-xs bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 px-2.5 py-1 rounded-lg font-bold ml-1">Hapus</button>
-                                            </td>
-                                        </tr>
-                                    `).join('')}
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-            `;
+        function getCloudDocRef(col, docId) {
+            if (!cloud.db) return null;
+            return cloud.db.collection(col).doc(docId);
         }
 
-        function proktorBankTab() {
-            const sub = state.bankTab;
-            const list = BANK_SOAL[sub] || [];
-            return `
-                <div class="space-y-4">
-                    <div class="bg-white p-4 rounded-2xl border border-slate-200 flex flex-wrap gap-2">
-                        ${SUBTEST_ORDER.map(k => `
-                            <button onclick="state.bankTab='${k}'; render();" class="px-4 py-2 rounded-xl text-xs font-bold ${sub === k ? 'bg-navy-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">
-                                ${escapeHtml(SUBTEST_INFO[k].title)} (${(BANK_SOAL[k] || []).length})
-                            </button>
-                        `).join('')}
-                    </div>
-
-                    <div class="bg-white p-4 rounded-2xl border border-slate-200 flex flex-wrap items-center justify-between gap-2">
-                        <div class="flex flex-wrap gap-2">
-                            <button onclick="openAddQuestionModal('${sub}')" class="bg-navy-600 hover:bg-navy-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl">+ Tambah Soal Manual</button>
-                            <button onclick="downloadQuestionCSVTemplate('${sub}')" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl">Template Soal CSV</button>
-                            <button onclick="downloadQuestionJSON('${sub}')" class="bg-slate-700 hover:bg-slate-800 text-white text-xs font-bold px-3.5 py-2 rounded-xl">Export JSON</button>
-                        </div>
-                        <label class="bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold px-4 py-2 rounded-xl cursor-pointer">
-                            Upload / Ganti Soal (CSV/JSON)
-                            <input type="file" accept=".csv,.json" onchange="uploadQuestionFile(event, '${sub}')" class="hidden">
-                        </label>
-                    </div>
-
-                    <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-                        <div class="px-4 py-3 bg-navy-900 text-white text-sm font-bold">Daftar Butir: ${escapeHtml(SUBTEST_INFO[sub].title)} (${list.length})</div>
-                        <div class="max-h-96 overflow-y-auto divide-y divide-slate-200 text-xs">
-                            ${list.map((q, i) => `
-                                <div class="p-3.5 flex items-start justify-between gap-3 hover:bg-slate-50">
-                                    <div class="min-w-0">
-                                        <div class="font-bold text-navy-700">#${i + 1} [${escapeHtml(q.type)}] ${escapeHtml(q.domain || '')}</div>
-                                        <div class="text-slate-800 font-semibold mt-0.5">${escapeHtml(q.question)}</div>
-                                    </div>
-                                    <button onclick="removeQuestion('${sub}', ${i})" class="bg-rose-50 text-rose-700 border border-rose-200 px-2.5 py-1 rounded-lg font-bold shrink-0">Hapus</button>
-                                </div>
-                            `).join('')}
-                        </div>
-                    </div>
-                </div>
-            `;
-        }
-
-        function proktorKartuTab() {
-            return `
-                <div class="space-y-5">
-                    <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-                        <div class="bg-navy-900 text-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                                <div class="font-bold text-base">Kustomisasi & Cetak Kartu Peserta Ujian</div>
-                                <div class="text-xs text-sky-200">Layout cetak A4 Grid 2x2 bergaris potong putus-putus.</div>
-                            </div>
-                            <button onclick="printAllCards()" class="bg-amber-400 hover:bg-amber-500 text-slate-900 font-bold text-xs px-4 py-2 rounded-xl">Cetak Semua Kartu (${state.students.length})</button>
-                        </div>
-                        <div class="p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
-                            <div><label class="block font-bold uppercase text-slate-600 mb-1">Nama Sekolah</label><input type="text" id="k-school" value="${escapeHtml(state.settings.schoolName)}" class="w-full px-3 py-2 border rounded-xl"></div>
-                            <div><label class="block font-bold uppercase text-slate-600 mb-1">Alamat / Kota</label><input type="text" id="k-addr" value="${escapeHtml(state.settings.schoolAddress)}" class="w-full px-3 py-2 border rounded-xl"></div>
-                            <div><label class="block font-bold uppercase text-slate-600 mb-1">Ruang & Sesi</label><input type="text" id="k-room" value="${escapeHtml(state.settings.examRoomSession)}" class="w-full px-3 py-2 border rounded-xl"></div>
-                            <div><label class="block font-bold uppercase text-slate-600 mb-1">Tanggal Ujian</label><input type="text" id="k-date" value="${escapeHtml(state.settings.examDate)}" class="w-full px-3 py-2 border rounded-xl"></div>
-                            <div><label class="block font-bold uppercase text-slate-600 mb-1">Kepala Sekolah / Proktor</label><input type="text" id="k-head" value="${escapeHtml(state.settings.headmasterName)}" class="w-full px-3 py-2 border rounded-xl"></div>
-                            <div class="flex items-end">
-                                <label class="flex items-center gap-2 p-2.5 rounded-xl border bg-slate-50 w-full cursor-pointer">
-                                    <input type="checkbox" id="k-showtoken" ${state.settings.showTokenOnCard ? 'checked' : ''} class="w-4 h-4 accent-navy-600">
-                                    <span class="font-bold text-slate-700">Tampilkan Token Aktif</span>
-                                </label>
-                            </div>
-                        </div>
-                        <div class="px-5 pb-4 flex justify-end">
-                            <button onclick="saveCardConfig()" class="bg-navy-600 hover:bg-navy-700 text-white font-bold text-xs px-5 py-2.5 rounded-xl">Simpan Identitas Kartu</button>
-                        </div>
-                    </div>
-
-                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                        ${state.students.map(s => `
-                            <div class="space-y-1">
-                                ${buildExamCardHtml(s)}
-                                <div class="text-right">
-                                    <button onclick="printSingleCard('${escapeHtml(s.nisn)}')" class="text-xs font-bold text-navy-600 hover:underline">Cetak Kartu ${escapeHtml(s.nama)}</button>
-                                </div>
-                            </div>
-                        `).join('')}
-                    </div>
-                </div>
-            `;
-        }
-
-        // =========================================================================
-        // 8. AKSI & EVENT HANDLERS
-        // =========================================================================
-        function switchLoginTab(t) { state.loginTab = t; render(); }
-        function switchProktorTab(t) { state.proktorTab = t; render(); }
-        function setFontSize(sz) { state.exam.fontSize = sz; render(); }
-        function toggleGrid() { state.exam.showGrid = !state.exam.showGrid; render(); }
-
-        function fillDemoStudent() {
-            const d = state.students[0];
-            if (!d) return;
-            document.getElementById('login-nisn').value = d.nisn;
-            document.getElementById('login-pass').value = d.password;
-            document.getElementById('login-token').value = state.settings.token;
-        }
-
-        function fillDemoProktor() {
-            document.getElementById('proktor-user').value = 'proktor';
-            document.getElementById('proktor-pass').value = '12345';
-        }
-
-        function handleStudentLogin(e) {
-            e.preventDefault();
-            if (!state.settings.examActive) return showToast('Ujian sedang dikunci proktor.', 'error');
-            const nisn = document.getElementById('login-nisn').value.trim();
-            const pass = document.getElementById('login-pass').value.trim();
-            const tok = document.getElementById('login-token').value.trim().toUpperCase();
-            if (tok !== state.settings.token.toUpperCase()) return showToast('Token aktif salah!', 'error');
-            const s = state.students.find(x => (x.nisn === nisn || x.username === nisn) && x.password === pass);
-            if (!s) return showToast('Username/NISN atau Password salah!', 'error');
-            state.activeNisn = s.nisn;
-            if (s.status === 'Belum Login') { s.status = 'Login'; saveState(); }
-            state.view = 'confirm';
-            render();
-        }
-
-        function handleProktorLogin(e) {
-            e.preventDefault();
-            const u = document.getElementById('proktor-user').value.trim();
-            const p = document.getElementById('proktor-pass').value.trim();
-            if (u === 'proktor' && p === '12345') {
-                state.view = 'proktor';
-                showToast('Selamat datang di Panel Proktor.', 'success');
-                render();
-            } else {
-                showToast('Username atau Password proktor salah!', 'error');
+        async function pushToCloud(section, payloadStudent) {
+            if (!cloud.db || cloud.isApplyingRemote) return;
+            try {
+                if (!section || section === 'config') {
+                    await cloud.db.collection(COL_STATE).doc(DOC_CONFIG).set({
+                        ...state.settings,
+                        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                    }, { merge: true });
+                }
+                if (!section || section === 'bank') {
+                    await cloud.db.collection(COL_STATE).doc(DOC_BANK).set({
+                        bindo: BANK_SOAL.bindo || [],
+                        mtk: BANK_SOAL.mtk || [],
+                        karakter: BANK_SOAL.karakter || [],
+                        sulingjar: BANK_SOAL.sulingjar || [],
+                        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                    });
+                }
+                if (section === 'student' && payloadStudent && payloadStudent.nisn) {
+                    const sId = String(payloadStudent.nisn).trim();
+                    await cloud.db.collection(COL_PESERTA).doc(sId).set({
+                        ...payloadStudent,
+                        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                    }, { merge: true });
+                    await cloud.db.collection(COL_HASIL).doc(sId).set({
+                        nisn: payloadStudent.nisn,
+                        nama: payloadStudent.nama,
+                        kelas: payloadStudent.kelas,
+                        status: payloadStudent.status,
+                        scores: payloadStudent.scores,
+                        completed: payloadStudent.completed,
+                        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                    }, { merge: true });
+                }
+                if (!section || section === 'all_students') {
+                    for (const st of state.students) {
+                        const sId = String(st.nisn).trim();
+                        if (!sId) continue;
+                        await cloud.db.collection(COL_PESERTA).doc(sId).set({
+                            ...st,
+                            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+                        }, { merge: true });
+                    }
+                }
+            } catch (err) {
+                console.warn('Gagal mengirim update ke Firestore:', err);
             }
         }
 
-        function logout() {
-            stopTimer();
-            state.activeNisn = null;
-            state.view = 'login';
-            render();
-        }
+        function initCloudSync() {
+            if (typeof firebase === 'undefined' || !firebase.initializeApp) {
+                cloud.status = 'local';
+                render();
+                return;
+            }
+            try {
+                cloud.status = 'connecting';
+                render();
 
-        function startSubtest(sub) {
-            const s = getActiveStudent();
-            if (!s) return;
-            s.status = 'Mengerjakan ' + SUBTEST_INFO[sub].title;
-            saveState();
-            state.exam.subject = sub;
-            state.exam.index = 0;
-            state.exam.showGrid = false;
-            state.view = 'exam';
-            startTimer(sub);
-            render();
-        }
+                if (!firebase.apps.length) {
+                    firebase.initializeApp(firebaseConfig);
+                }
+                cloud.db = firebase.firestore();
 
-        function goQuestion(i) {
-            const list = BANK_SOAL[state.exam.subject] || [];
-            if (i >= 0 && i < list.length) {
-                state.exam.index = i;
+                // Hentikan listener lama jika ada
+                cloud.unsubs.forEach(u => { try { u(); } catch (e) {} });
+                cloud.unsubs = [];
+
+                // 1) Listener real-time tka_state/config
+                const uConfig = cloud.db.collection(COL_STATE).doc(DOC_CONFIG).onSnapshot((snap) => {
+                    cloud.status = 'online';
+                    cloud.errorMsg = '';
+                    if (snap.exists) {
+                        const data = snap.data();
+                        cloud.isApplyingRemote = true;
+                        try {
+                            state.settings = { ...DEFAULT_SETTINGS, ...data };
+                            saveLocalOnly();
+                        } finally {
+                            cloud.isApplyingRemote = false;
+                        }
+                        if (state.view !== 'exam') render();
+                    } else {
+                        pushToCloud('config');
+                    }
+                }, (err) => {
+                    console.warn('Firestore config listener error:', err);
+                    cloud.status = 'error';
+                    cloud.errorMsg = err.message || 'Gagal sinkronisasi';
+                    render();
+                });
+
+                // 2) Listener real-time tka_state/bank_soal
+                const uBank = cloud.db.collection(COL_STATE).doc(DOC_BANK).onSnapshot((snap) => {
+                    cloud.status = 'online';
+                    if (snap.exists) {
+                        const data = snap.data();
+                        cloud.isApplyingRemote = true;
+                        try {
+                            BANK_SOAL = {
+                                bindo: Array.isArray(data.bindo) && data.bindo.length ? data.bindo : BANK_SOAL.bindo,
+                                mtk: Array.isArray(data.mtk) && data.mtk.length ? data.mtk : BANK_SOAL.mtk,
+                                karakter: Array.isArray(data.karakter) && data.karakter.length ? data.karakter : BANK_SOAL.karakter,
+                                sulingjar: Array.isArray(data.sulingjar) && data.sulingjar.length ? data.sulingjar : BANK_SOAL.sulingjar
+                            };
+                            saveLocalOnly();
+                        } finally {
+                            cloud.isApplyingRemote = false;
+                        }
+                        if (state.view !== 'exam') render();
+                    } else {
+                        pushToCloud('bank');
+                    }
+                }, (err) => console.warn('Firestore bank_soal listener error:', err));
+
+                // 3) Listener real-time koleksi tka_peserta
+                const uPeserta = cloud.db.collection(COL_PESERTA).onSnapshot((snap) => {
+                    cloud.status = 'online';
+                    if (snap.empty) {
+                        pushToCloud('all_students');
+                        return;
+                    }
+                    const remoteList = [];
+                    snap.forEach(doc => {
+                        const d = doc.data();
+                        if (d && d.nisn) remoteList.push(createStudent(d));
+                    });
+                    if (remoteList.length > 0) {
+                        cloud.isApplyingRemote = true;
+                        try {
+                            state.students = remoteList.sort((a, b) => a.nama.localeCompare(b.nama));
+                            saveLocalOnly();
+                        } finally {
+                            cloud.isApplyingRemote = false;
+                        }
+                        if (state.view !== 'exam') render();
+                    }
+                }, (err) => console.warn('Firestore tka_peserta listener error:', err));
+
+                // 4) Listener real-time koleksi tka_hasil
+                const uHasil = cloud.db.collection(COL_HASIL).onSnapshot((snap) => {
+                    if (snap.empty) return;
+                    cloud.isApplyingRemote = true;
+                    try {
+                        snap.forEach(doc => {
+                            const h = doc.data();
+                            const idx = state.students.findIndex(x => x.nisn === h.nisn);
+                            if (idx >= 0) {
+                                state.students[idx].status = h.status || state.students[idx].status;
+                                state.students[idx].scores = { ...state.students[idx].scores, ...(h.scores || {}) };
+                                state.students[idx].completed = { ...state.students[idx].completed, ...(h.completed || {}) };
+                            }
+                        });
+                        saveLocalOnly();
+                    } finally {
+                        cloud.isApplyingRemote = false;
+                    }
+                    if (state.view === 'proktor' && (state.proktorTab === 'peserta' || state.proktorTab === 'rekap')) {
+                        render();
+                    }
+                }, (err) => console.warn('Firestore tka_hasil listener error:', err));
+
+                cloud.unsubs.push(uConfig, uBank, uPeserta, uHasil);
+                render();
+            } catch (err) {
+                console.error('Inisialisasi Firebase compat gagal:', err);
+                cloud.status = 'error';
+                cloud.errorMsg = err.message || 'Gagal terhubung';
                 render();
             }
         }
 
-        function jumpQuestion(i) {
-            state.exam.index = i;
-            state.exam.showGrid = false;
-            render();
+        function getSyncBadgeHtml() {
+            if (cloud.status === 'online') {
+                return '<span class="inline-flex items-center gap-1.5 bg-emerald-500/20 text-emerald-100 border border-emerald-400/40 px-2.5 py-1 rounded-full text-[11px] font-bold"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>Online / Real-time</span>';
+            }
+            if (cloud.status === 'connecting') {
+                return '<span class="inline-flex items-center gap-1.5 bg-amber-500/20 text-amber-100 border border-amber-400/40 px-2.5 py-1 rounded-full text-[11px] font-bold"><span class="w-2 h-2 rounded-full bg-amber-300 animate-pulse"></span>Menghubungkan...</span>';
+            }
+            if (cloud.status === 'error') {
+                return '<span class="inline-flex items-center gap-1.5 bg-rose-500/20 text-rose-100 border border-rose-400/40 px-2.5 py-1 rounded-full text-[11px] font-bold"><span class="w-2 h-2 rounded-full bg-rose-400"></span>Offline (Lokal)</span>';
+            }
+            return '<span class="inline-flex items-center gap-1.5 bg-white/10 text-sky-100 border border-white/20 px-2.5 py-1 rounded-full text-[11px] font-bold"><span class="w-2 h-2 rounded-full bg-slate-300"></span>Mode Lokal</span>';
         }
 
         function choosePG(optIdx) {
@@ -1408,7 +1674,7 @@
                 s.status = 'Selesai';
                 saveState();
                 state.view = 'result';
-                showToast('Selamat! Seluruh tahapan selesai.', 'success');
+                showToast('Selamat! Seluruh tahapan selesai & tersimpan.', 'success');
             } else {
                 s.status = 'Selesai ' + SUBTEST_INFO[sub].title;
                 saveState();
@@ -1456,7 +1722,10 @@
 
         function executeResetAll() {
             localStorage.removeItem(STORAGE_KEY);
-            loadState();
+            state.settings = { ...DEFAULT_SETTINGS };
+            state.students = JSON.parse(JSON.stringify(DEFAULT_STUDENTS));
+            BANK_SOAL = JSON.parse(JSON.stringify(DEFAULT_BANK));
+            saveState();
             showToast('Semua data telah di-reset ke default.', 'info');
             render();
         }
@@ -1677,6 +1946,7 @@
         window.onload = function() {
             loadState();
             render();
+            initCloudSync();
         };
     </script>
 </body>
